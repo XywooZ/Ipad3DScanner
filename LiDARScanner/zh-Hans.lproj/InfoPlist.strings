@@ -1,0 +1,4 @@
+"CFBundleDisplayName" = "激光雷达三维扫描";
+"CFBundleName" = "iPad 激光雷达三维扫描仪";
+"NSCameraUsageDescription" = "三维扫描仪需要使用相机与激光雷达传感器采集点云、网格与三维场景。";
+"NSLocationWhenInUseUsageDescription" = "三维扫描仪可选记录地理定位坐标用于扫描归档。";

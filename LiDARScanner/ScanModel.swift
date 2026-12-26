@@ -87,6 +87,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     private var savedSamples: UInt64 = 0
     private var savedTitle = ""
     private var workerSavedImages = 0
+    private var workerKeyframes: [GaussianFrame] = []
     private var workerLastImageTime: TimeInterval = -Double.infinity
     private var workerLastImagePose: simd_float4x4?
 
@@ -268,6 +269,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             self.workerWidth = 0; self.workerHeight = 0
             self.cachedScan = nil; self.savedSamples = 0; self.savedTitle = ""
             self.workerSavedImages = 0
+            self.workerKeyframes = []
             self.workerLastImageTime = -Double.infinity
             self.workerLastImagePose = nil
             DispatchQueue.main.async {
@@ -364,7 +366,8 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
                    (frame.timestamp - self.workerLastImageTime >= GaussianCapture.interval) &&
                    GaussianCapture.needsView(frame.camera.transform, after: self.workerLastImagePose) {
                     autoreleasepool {
-                        if (try? ScanStorage.writeStagingImage(frame.capturedImage, index: self.workerSavedImages, scanID: thisScanID, context: self.imageContext)) == true {
+                        if let savedKeyframe = try? ScanStorage.writeStagingKeyframe(frame, index: self.workerSavedImages, scanID: thisScanID, context: self.imageContext) {
+                            self.workerKeyframes.append(savedKeyframe)
                             self.workerSavedImages += 1
                             self.workerLastImageTime = frame.timestamp
                             self.workerLastImagePose = frame.camera.transform
@@ -603,6 +606,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
                         try ScanStorage.writeCloud(cloud, to: saved.url(for: format), format: format)
                     }
                     _ = try? ScanStorage.syncStagingImages(from: stagingImagesURL, to: saved.imagesDirectory)
+                    ScanStorage.syncKeyframes(self.workerKeyframes, to: saved.directory)
                     if (saved.metadata.groundControlPoints ?? []) != currentGCPs {
                         saved = try ScanStorage.updateGroundControlPoints(for: saved, points: currentGCPs)
                         self.cachedScan = saved
@@ -643,7 +647,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
                         projectDescription: currentDescription,
                         tags: currentProjectTags,
                         collectionIDs: currentCollectionIDs)
-                    saved = try ScanStorage.save(cloud, metadata: metadata, format: format, meshAnchors: currentMeshAnchors, stagingImagesURL: stagingImagesURL)
+                    saved = try ScanStorage.save(cloud, metadata: metadata, format: format, meshAnchors: currentMeshAnchors, stagingImagesURL: stagingImagesURL, keyframes: self.workerKeyframes)
                     self.cachedScan = saved; self.savedSamples = stats.acceptedSamples; self.savedTitle = title
                 }
                 if !currentMeshAnchors.isEmpty && (!FileManager.default.fileExists(atPath: saved.meshURL.path) || previousSavedSamples != stats.acceptedSamples) {
@@ -939,6 +943,27 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         }.value
         refreshArchive()
         return scan
+    }
+
+    func reconstructGaussian(from scan: SavedScan) async throws -> GaussianProject {
+        try await Task.detached(priority: .userInitiated) {
+            try ThreeDScannerAppImporter.createGaussianProject(from: scan)
+        }.value
+    }
+
+    func shareTexturedMesh(_ scan: SavedScan, completion: ((URL) -> Void)? = nil) {
+        guard scan.hasTexturedMesh else { return }
+        worker.async {
+            do {
+                let url = try ScanStorage.exportTexturedMeshZIP(for: scan)
+                DispatchQueue.main.async {
+                    if let completion { completion(url) }
+                    else { self.sharedFiles = SharedFiles(urls: [url]) }
+                }
+            } catch {
+                DispatchQueue.main.async { self.errorMessage = error.localizedDescription }
+            }
+        }
     }
 
     func notifyImported(_ scan: SavedScan) {

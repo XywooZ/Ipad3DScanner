@@ -11,7 +11,13 @@ struct ScanModeView: View {
         Group {
             switch mode {
             case 0:
-                ScannerView(model: pointCloud)
+                ScannerView(model: pointCloud) { project in
+                    mode = 1
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        gaussian.refreshArchive()
+                        gaussian.open(project)
+                    }
+                }
             case 1:
                 GaussianScannerView(model: gaussian)
             default:

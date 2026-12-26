@@ -18,13 +18,13 @@
 
 ---
 
-## 第二步：Windows 准备 USB 驱动与签名工具
+## 第二步：Windows 准备依赖与 Sideloadly（注意避坑！）
 
-1. **安装 Apple USB 驱动**（解决“插上 USB 线但 Windows 认不到 iPad”的问题）：
-   - 打开 Windows **Microsoft Store**，搜索并安装官方 **Apple Devices**（或安装经典桌面版 iTunes）。
-   - 装完后重新插拔 iPad 的 USB 线，在 iPad 屏幕上点击 **「信任此电脑」** 并输入锁屏密码。
-2. **安装 Sideloadly**：
-   - 从官网 [https://sideloadly.io/](https://sideloadly.io/) 下载并安装 Windows 版 Sideloadly。
+> **重要避坑**：在 Windows 上使用 Sideloadly，**不要**用微软商店（Microsoft Store）版的 iTunes、iCloud 或 Apple Devices（商店版沙盒限制会导致 Sideloadly 报 `Anisette` 或驱动识别失败）。必须安装**官网网页版 `.exe` 安装包**（在 Sideloadly 官网下载页下方直接附有官方直链）：
+
+1. **安装网页版 iTunes（64-bit `.exe`）**：如之前装过微软商店版 iTunes / Apple Devices，请先卸载；然后从 [https://sideloadly.io/](https://sideloadly.io/) 页面提供的链接下载并安装网页版 iTunes，装完插上 iPad USB 线并在 iPad 屏幕上点击 **「信任此电脑」**。
+2. **安装网页版 iCloud（`.exe`）**：同样从 [https://sideloadly.io/](https://sideloadly.io/) 页面提供的链接下载安装（提供 Apple ID 签名所需的本地认证组件）。
+3. **安装 Sideloadly（Windows 64-bit）**：从 [https://sideloadly.io/](https://sideloadly.io/) 下载并安装。
 
 ---
 

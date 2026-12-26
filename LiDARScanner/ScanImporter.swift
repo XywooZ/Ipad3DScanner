@@ -249,6 +249,7 @@ enum ScanImporter {
     static let supportedContentTypes: [UTType] = [
         UTType(filenameExtension: "ply") ?? .data,
         UTType(filenameExtension: "xyz") ?? .plainText,
+        UTType(filenameExtension: "obj") ?? .data,
         .commaSeparatedText,
         .zip,
         .folder,
@@ -500,6 +501,8 @@ enum ScanImporter {
             return try importDelimitedTextFile(sourceURL, format: .xyz, formatNote: "XYZ text coordinates", parser: parseXYZLine)
         case "csv":
             return try importDelimitedTextFile(sourceURL, format: .csv, formatNote: "CSV table coordinates", parser: parseCSVLine)
+        case "obj":
+            return try ThreeDScannerAppImporter.importStandaloneOBJ(sourceURL)
         case "zip":
             return try importZIPArchive(sourceURL)
         default:
@@ -537,9 +540,14 @@ enum ScanImporter {
         return try ScanStorage.saveImported(sourceURL: fileURL, metadata: metadata, format: format)
     }
 
-    private static func importDirectory(_ dirURL: URL, depth: Int) throws -> SavedScan {
+    private static func importDirectory(_ dirURL: URL, depth: Int, fallbackTitle: String? = nil) throws -> SavedScan {
         if let saved = try tryImportScanContainer(dirURL) {
             return saved
+        }
+
+        if let scannerAppDir = ThreeDScannerAppImporter.findScanDirectory(in: dirURL) {
+            let title = fallbackTitle ?? dirURL.lastPathComponent
+            return try ThreeDScannerAppImporter.importAsSavedScan(from: scannerAppDir, fallbackTitle: title)
         }
 
         let children = try FileManager.default.contentsOfDirectory(
@@ -557,6 +565,9 @@ enum ScanImporter {
         if let csvFile = children.first(where: { $0.pathExtension.lowercased() == "csv" && $0.lastPathComponent.lowercased() != "gcps.csv" }) {
             return try importDelimitedTextFile(csvFile, format: .csv, formatNote: "CSV table coordinates", parser: parseCSVLine)
         }
+        if let objFile = children.first(where: { $0.pathExtension.lowercased() == "obj" }) {
+            return try ThreeDScannerAppImporter.importStandaloneOBJ(objFile)
+        }
 
         if depth < 2 {
             var lastError: Error?
@@ -564,7 +575,7 @@ enum ScanImporter {
                 let isDir = (try? child.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
                 if isDir {
                     do {
-                        return try importDirectory(child, depth: depth + 1)
+                        return try importDirectory(child, depth: depth + 1, fallbackTitle: fallbackTitle ?? child.lastPathComponent)
                     } catch {
                         lastError = error
                     }
@@ -619,7 +630,8 @@ enum ScanImporter {
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
         try ZipArchive.extract(from: zipURL, to: tempDir)
-        return try importDirectory(tempDir, depth: 0)
+        let fallback = zipURL.deletingPathExtension().lastPathComponent
+        return try importDirectory(tempDir, depth: 0, fallbackTitle: fallback)
     }
 
     private static func makeMetadata(title: String, pointCount: Int, formatNote: String) -> ScanMetadata {

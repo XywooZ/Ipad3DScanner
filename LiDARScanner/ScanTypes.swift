@@ -358,6 +358,12 @@ struct SavedScan: Identifiable {
     var meshURL: URL { directory.appendingPathComponent("mesh.obj") }
     func meshURL(for format: MeshExportFormat) -> URL { directory.appendingPathComponent(format.fileName) }
     var hasMesh: Bool { FileManager.default.fileExists(atPath: meshURL.path) }
+    var texturedMeshURL: URL { directory.appendingPathComponent("textured_output.obj") }
+    var hasTexturedMesh: Bool { FileManager.default.fileExists(atPath: texturedMeshURL.path) }
+    var keyframesURL: URL { directory.appendingPathComponent("keyframes.json") }
+    var canReconstructGaussian: Bool {
+        FileManager.default.fileExists(atPath: keyframesURL.path) && imageURLs.count >= 12
+    }
     var imagesDirectory: URL { directory.appendingPathComponent("images", isDirectory: true) }
     var imageURLs: [URL] {
         guard let urls = try? FileManager.default.contentsOfDirectory(
@@ -475,6 +481,81 @@ enum ScanStorage {
         return true
     }
 
+    static func writeStagingKeyframe(_ frame: ARFrame, index: Int, scanID: UUID, context: CIContext) throws -> GaussianFrame? {
+        let dir = try stagingImagesDirectory(for: scanID)
+        let volume = try dir.deletingLastPathComponent().resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        if let avail = volume.volumeAvailableCapacityForImportantUsage, avail > 0, avail <= 256 * 1024 * 1024 {
+            return nil
+        }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let pixelBuffer = frame.capturedImage
+        let image = CIImage(cvPixelBuffer: pixelBuffer)
+        guard let bytes = context.jpegRepresentation(
+            of: image,
+            colorSpace: CGColorSpaceCreateDeviceRGB(),
+            options: [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.92]
+        ) else {
+            return nil
+        }
+        let fileName = String(format: "frame_%06d.jpg", index)
+        try bytes.write(to: dir.appendingPathComponent(fileName), options: .atomic)
+
+        let width = CVPixelBufferGetWidth(pixelBuffer)
+        let height = CVPixelBufferGetHeight(pixelBuffer)
+        let k = frame.camera.intrinsics
+        let m = frame.camera.transform
+        let sx = Float(width) / Float(max(1, frame.camera.imageResolution.width))
+        let sy = Float(height) / Float(max(1, frame.camera.imageResolution.height))
+        let matrix = (0..<4).map { row in (0..<4).map { col in m[col][row] } }
+        return GaussianFrame(
+            file_path: "images/" + fileName,
+            w: width,
+            h: height,
+            fl_x: k.columns.0.x * sx,
+            fl_y: k.columns.1.y * sy,
+            cx: k.columns.2.x * sx,
+            cy: k.columns.2.y * sy,
+            transform_matrix: matrix,
+            timestamp: frame.timestamp,
+            savedAt: Date(),
+            sha256: GaussianStore.hash(bytes)
+        )
+    }
+
+    static func syncKeyframes(_ keyframes: [GaussianFrame], to scanDirectory: URL) {
+        guard !keyframes.isEmpty else { return }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        if let data = try? encoder.encode(keyframes) {
+            try? data.write(to: scanDirectory.appendingPathComponent("keyframes.json"), options: .atomic)
+        }
+    }
+
+    static func exportTexturedMeshZIP(for scan: SavedScan) throws -> URL {
+        let fm = FileManager.default
+        guard scan.hasTexturedMesh else {
+            throw ScanFailure.message("Could not read saved mesh.")
+        }
+        var files: [URL] = [scan.texturedMeshURL]
+        if let contents = try? fm.contentsOfDirectory(at: scan.directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+            for url in contents {
+                let ext = url.pathExtension.lowercased()
+                let name = url.lastPathComponent.lowercased()
+                if ext == "mtl" || ((ext == "jpg" || ext == "jpeg" || ext == "png") && name != "preview.png") {
+                    if !files.contains(url) {
+                        files.append(url)
+                    }
+                }
+            }
+        }
+        return try ZipArchive.zipFiles(
+            files,
+            folderName: "textured_mesh",
+            zipFileName: "TexturedMesh-\(scan.metadata.scanID.uuidString.prefix(8)).zip"
+        )
+    }
+
     static func syncStagingImages(from stagingImagesURL: URL?, to targetImagesDirectory: URL) throws -> Int {
         guard let stagingImagesURL, FileManager.default.fileExists(atPath: stagingImagesURL.path) else { return 0 }
         let files = (try? FileManager.default.contentsOfDirectory(
@@ -506,7 +587,7 @@ enum ScanStorage {
         )
     }
 
-    static func save(_ cloud: OpaquePointer, metadata: ScanMetadata, format: ExportFormat, meshAnchors: [ARMeshAnchor] = [], stagingImagesURL: URL? = nil) throws -> SavedScan {
+    static func save(_ cloud: OpaquePointer, metadata: ScanMetadata, format: ExportFormat, meshAnchors: [ARMeshAnchor] = [], stagingImagesURL: URL? = nil, keyframes: [GaussianFrame] = []) throws -> SavedScan {
         let base = try root()
         let id = UUID().uuidString
         let staging = base.appendingPathComponent(".pending-" + id, isDirectory: true)
@@ -528,6 +609,9 @@ enum ScanStorage {
             let copiedImages = try syncStagingImages(from: stagingImagesURL, to: staging.appendingPathComponent("images", isDirectory: true))
             if copiedImages > 0 && savedMetadata.savedImageCount == nil {
                 savedMetadata.savedImageCount = copiedImages
+            }
+            if !keyframes.isEmpty {
+                syncKeyframes(keyframes, to: staging)
             }
             if let gcps = savedMetadata.groundControlPoints, !gcps.isEmpty {
                 savedMetadata.georeferencing = savedMetadata.georeferencing ?? GCPRegistration.computeGeoreferencing(for: gcps)

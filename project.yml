@@ -40,6 +40,8 @@ targets:
       - sdk: CoreLocation.framework
       - sdk: MapKit.framework
       - sdk: RealityKit.framework
+      - sdk: SceneKit.framework
+      - sdk: ModelIO.framework
       - sdk: QuickLook.framework
       - sdk: libz.tbd
       - sdk: libc++.tbd

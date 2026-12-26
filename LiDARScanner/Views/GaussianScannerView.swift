@@ -411,6 +411,7 @@ private struct GaussianArchiveView: View {
     @State private var deleting: GaussianProject?
     @State private var archiveSharing: SharedFiles?
     @State private var showImporter = false
+    @State private var isImporting = false
     @State private var viewMode: ViewMode = .list
     @State private var searchText = ""
     @State private var selectedCollectionID: UUID?
@@ -531,6 +532,7 @@ private struct GaussianArchiveView: View {
                                         )
                                         HStack(spacing: 6) {
                                             Text(L("Saved views: %lld", Int64(scan.frames.count))).font(.caption)
+                                            DirectorySizeBadge(url: scan.directory)
                                             if let annCount = scan.annotations?.count, annCount > 0 {
                                                 Text(L("Tags %@", annCount.formatted()))
                                                     .font(.caption2.bold())
@@ -634,6 +636,8 @@ private struct GaussianArchiveView: View {
                     switch result {
                     case .success(let urls):
                         Task {
+                            await MainActor.run { isImporting = true }
+                            defer { Task { @MainActor in isImporting = false } }
                             for url in urls {
                                 do {
                                     _ = try await model.importProject(from: url)
@@ -644,6 +648,21 @@ private struct GaussianArchiveView: View {
                         }
                     case .failure(let error):
                         model.errorMessage = error.localizedDescription
+                    }
+                }
+                .overlay {
+                    if isImporting {
+                        ZStack {
+                            Color.black.opacity(0.45).ignoresSafeArea()
+                            VStack(spacing: 12) {
+                                ProgressView()
+                                    .controlSize(.large)
+                                Text(L("Importing…"))
+                                    .font(.subheadline.weight(.medium))
+                            }
+                            .padding(24)
+                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                        }
                     }
                 }
                 .alert(L("Delete Scan?"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {

@@ -219,16 +219,23 @@ final class GaussianStore {
             let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("gaussian-import-" + UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: tempDir) }
             try ZipArchive.extract(from: url, to: tempDir)
-            guard let projectDir = findProjectDirectory(in: tempDir, depth: 0) else {
-                throw ScanImportError.unsupportedFormat
+            if let projectDir = findProjectDirectory(in: tempDir, depth: 0) {
+                return try installProjectDirectory(projectDir)
             }
-            return try installProjectDirectory(projectDir)
-        }
-
-        guard let projectDir = findProjectDirectory(in: url, depth: 0) else {
+            if let scannerAppDir = ThreeDScannerAppImporter.findScanDirectory(in: tempDir) {
+                let fallback = url.deletingPathExtension().lastPathComponent
+                return try ThreeDScannerAppImporter.importAsGaussianProject(from: scannerAppDir, fallbackTitle: fallback)
+            }
             throw ScanImportError.unsupportedFormat
         }
-        return try installProjectDirectory(projectDir)
+
+        if let projectDir = findProjectDirectory(in: url, depth: 0) {
+            return try installProjectDirectory(projectDir)
+        }
+        if let scannerAppDir = ThreeDScannerAppImporter.findScanDirectory(in: url) {
+            return try ThreeDScannerAppImporter.importAsGaussianProject(from: scannerAppDir, fallbackTitle: url.lastPathComponent)
+        }
+        throw ScanImportError.unsupportedFormat
     }
 
     private static func findProjectDirectory(in directory: URL, depth: Int) -> URL? {

@@ -5,8 +5,9 @@ import SwiftUI
 
 enum AppLanguage: String, CaseIterable, Identifiable {
     case system
-    case german = "de"
+    case chinese = "zh-Hans"
     case english = "en"
+    case german = "de"
 
     var id: String { rawValue }
 }
@@ -43,7 +44,7 @@ final class LanguageManager: ObservableObject {
     private static let lock = NSLock()
     private static var _activeSelection: AppLanguage = {
         let saved = UserDefaults.standard.string(forKey: storageKey)
-        return saved.flatMap(AppLanguage.init(rawValue:)) ?? .system
+        return saved.flatMap(AppLanguage.init(rawValue:)) ?? .chinese
     }()
     private static let installLanguageBundle: Void = {
         object_setClass(Bundle.main, LanguageBundle.self)
@@ -67,7 +68,7 @@ final class LanguageManager: ObservableObject {
     private init() {
         _ = Self.installLanguageBundle
         let saved = UserDefaults.standard.string(forKey: Self.storageKey)
-        let initial = saved.flatMap(AppLanguage.init(rawValue:)) ?? .system
+        let initial = saved.flatMap(AppLanguage.init(rawValue:)) ?? .chinese
         Self.lock.withLock {
             Self._activeSelection = initial
         }
@@ -82,6 +83,8 @@ final class LanguageManager: ObservableObject {
         switch selection {
         case .system:
             return .autoupdatingCurrent
+        case .chinese:
+            return Locale(identifier: "zh-Hans")
         case .german:
             return Locale(identifier: "de")
         case .english:
@@ -93,6 +96,8 @@ final class LanguageManager: ObservableObject {
         switch activeSelection {
         case .system:
             return .autoupdatingCurrent
+        case .chinese:
+            return Locale(identifier: "zh-Hans")
         case .german:
             return Locale(identifier: "de")
         case .english:
@@ -100,11 +105,22 @@ final class LanguageManager: ObservableObject {
         }
     }
 
+    static var isChinese: Bool {
+        switch activeSelection {
+        case .chinese:
+            return true
+        case .german, .english:
+            return false
+        case .system:
+            return Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true
+        }
+    }
+
     static var isGerman: Bool {
         switch activeSelection {
         case .german:
             return true
-        case .english:
+        case .chinese, .english:
             return false
         case .system:
             return Bundle.main.preferredLocalizations.first?.hasPrefix("de") == true
@@ -116,6 +132,8 @@ final class LanguageManager: ObservableObject {
         switch activeSelection {
         case .system:
             return nil
+        case .chinese:
+            code = "zh-Hans"
         case .german:
             code = "de"
         case .english:

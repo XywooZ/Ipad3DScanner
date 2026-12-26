@@ -1,5 +1,31 @@
 import SwiftUI
 
+struct DirectorySizeBadge: View {
+    let url: URL
+    @State private var formattedSize: String?
+
+    var body: some View {
+        if let formattedSize {
+            Label(formattedSize, systemImage: "internaldrive")
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        } else {
+            Text("…")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .task(id: url) {
+                    let target = url
+                    let label = await Task.detached(priority: .utility) {
+                        let bytes = StorageSizeHelper.directorySizeBytes(at: target)
+                        return StorageSizeHelper.formattedBytes(bytes)
+                    }.value
+                    formattedSize = label
+                }
+        }
+    }
+}
+
 struct ArchiveSheet: View {
     private enum ViewMode: String, CaseIterable, Identifiable {
         case list, map
@@ -7,12 +33,14 @@ struct ArchiveSheet: View {
     }
 
     @ObservedObject var model: ScanModel
+    var onOpenGaussianProject: ((GaussianProject) -> Void)? = nil
     @ObservedObject private var language = LanguageManager.shared
     @ObservedObject private var collectionStore = ProjectCollectionStore.shared
     @Environment(\.dismiss) private var dismiss
     @State private var toDelete: SavedScan?
     @State private var sharing: SharedFiles?
     @State private var showImporter = false
+    @State private var busyMessage: String?
     @State private var viewMode: ViewMode = .list
     @State private var previewScan: SavedScan?
     @State private var previewPoints: [PCPoint] = []
@@ -175,6 +203,7 @@ struct ArchiveSheet: View {
                     points: previewPoints,
                     total: scan.metadata.pointCount,
                     mesh: previewMesh,
+                    texturedMeshURL: scan.hasTexturedMesh ? scan.texturedMeshURL : nil,
                     scanMetadata: scan.metadata,
                     groundControlPoints: scan.metadata.groundControlPoints ?? [],
                     onSaveGCPs: { model.updateGroundControlPoints(for: scan, points: $0) },
@@ -192,6 +221,7 @@ struct ArchiveSheet: View {
                     points: previewPoints,
                     total: scan.metadata.pointCount,
                     mesh: previewMesh,
+                    texturedMeshURL: scan.hasTexturedMesh ? scan.texturedMeshURL : nil,
                     scanMetadata: scan.metadata,
                     groundControlPoints: scan.metadata.groundControlPoints ?? [],
                     onSaveGCPs: { model.updateGroundControlPoints(for: scan, points: $0) },
@@ -209,6 +239,8 @@ struct ArchiveSheet: View {
                 switch result {
                 case .success(let urls):
                     Task {
+                        await MainActor.run { busyMessage = L("Importing…") }
+                        defer { Task { @MainActor in busyMessage = nil } }
                         for url in urls {
                             do {
                                 _ = try await model.importScan(from: url)
@@ -219,6 +251,22 @@ struct ArchiveSheet: View {
                     }
                 case .failure(let error):
                     model.errorMessage = error.localizedDescription
+                }
+            }
+            .overlay {
+                if let busyMessage {
+                    ZStack {
+                        Color.black.opacity(0.45).ignoresSafeArea()
+                        VStack(spacing: 12) {
+                            ProgressView()
+                                .controlSize(.large)
+                            Text(busyMessage)
+                                .font(.subheadline.weight(.medium))
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(24)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                    }
                 }
             }
             .alert(L("Delete Scan?"), isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } })) {
@@ -252,6 +300,7 @@ struct ArchiveSheet: View {
                     HStack(spacing: 8) {
                         Text(scan.metadata.savedAt.formatted(date: .abbreviated, time: .shortened))
                             .font(.caption).foregroundStyle(.secondary)
+                        DirectorySizeBadge(url: scan.directory)
                         if let loc = scan.metadata.location {
                             Label(loc.formattedCoordinates, systemImage: "location.fill")
                                 .font(.caption2)
@@ -327,12 +376,25 @@ struct ArchiveSheet: View {
                     .background(.cyan.opacity(0.2), in: Capsule())
                     .foregroundStyle(.cyan)
             }
-            if scan.hasMesh {
+            if scan.hasTexturedMesh {
+                Text(L("Textured OBJ"))
+                    .font(.caption2.bold())
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(.mint.opacity(0.22), in: Capsule())
+                    .foregroundStyle(.mint)
+            } else if scan.hasMesh {
                 Text("OBJ")
                     .font(.caption2.bold())
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(.teal.opacity(0.2), in: Capsule())
                     .foregroundStyle(.teal)
+            }
+            if scan.canReconstructGaussian {
+                Text(L("3DGS Ready"))
+                    .font(.caption2.bold())
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(.indigo.opacity(0.22), in: Capsule())
+                    .foregroundStyle(.indigo)
             }
             if scan.hasImages {
                 Text(L("Photos %@", scan.imageCount.formatted()))
@@ -368,6 +430,37 @@ struct ArchiveSheet: View {
                     }
                 } label: {
                     Label(L("Export 3D Point Cloud"), systemImage: "cube.transparent")
+                }
+                if scan.canReconstructGaussian {
+                    Button {
+                        Task {
+                            await MainActor.run { busyMessage = L("Preparing 3DGS project…") }
+                            do {
+                                let project = try await model.reconstructGaussian(from: scan)
+                                await MainActor.run {
+                                    busyMessage = nil
+                                    dismiss()
+                                    onOpenGaussianProject?(project)
+                                }
+                            } catch {
+                                await MainActor.run {
+                                    busyMessage = nil
+                                    model.errorMessage = error.localizedDescription
+                                }
+                            }
+                        }
+                    } label: {
+                        Label(L("Reconstruct as 3DGS"), systemImage: "sparkles")
+                    }
+                }
+                if scan.hasTexturedMesh {
+                    Button {
+                        model.shareTexturedMesh(scan) { url in
+                            sharing = SharedFiles(urls: [url])
+                        }
+                    } label: {
+                        Label(L("Export Textured Mesh (ZIP)"), systemImage: "cube.fill")
+                    }
                 }
                 if scan.hasMesh {
                     MeshExportMenu { meshFormat in

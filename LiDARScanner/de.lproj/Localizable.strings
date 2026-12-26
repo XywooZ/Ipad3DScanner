@@ -581,3 +581,21 @@
 "Camera could not start. Tap Retry to try again." = "Kamera konnte nicht gestartet werden. Zum Wiederholen antippen.";
 "Move the device slowly to initialize tracking." = "Gerät langsam bewegen, um das Tracking zu initialisieren.";
 "Retry Camera" = "Kamera neu starten";
+
+/* Phase 2: 3D Scanner App Importer & Textured Mesh Viewer */
+"Importing…" = "Scandaten werden importiert…";
+"Import 3D Scanner App / Scan" = "Scan oder 3D Scanner App Daten importieren";
+"3D Scanner App" = "3D Scanner App";
+"Textured OBJ" = "Texturiertes Mesh";
+"Show Textured Mesh" = "Texturiertes Mesh einblenden";
+"Hide Textured Mesh" = "Texturiertes Mesh ausblenden";
+"Export Textured Mesh (ZIP)" = "Texturiertes Mesh exportieren (ZIP)";
+"Textured 3D Model" = "Texturiertes 3D-Modell";
+"Could not find valid point cloud, OBJ mesh, or 3D Scanner App frames in the selected file." = "Keine gültige Punktwolke, OBJ-Datei oder 3D Scanner App Frames gefunden.";
+"3D Scanner App package needs at least 12 paired RGB keyframes and poses for 3DGS training." = "Das 3D Scanner App Paket benötigt mindestens 12 RGB-Keyframes mit Posen für 3DGS.";
+"Imported 3D Scanner App scan for 3DGS training: %@" = "3D Scanner App Scan für 3DGS importiert: %@";
+"Previewing textured 3D mesh · Tap cube icon to switch point cloud" = "Texturiertes 3D-Mesh aktiv · Würfelsymbol zum Wechseln tippen";
+"This scan does not include camera pose keyframes required for 3DGS reconstruction." = "Dieser Scan enthält keine Kameraposen-Keyframes für die 3DGS-Rekonstruktion.";
+"Reconstruct as 3DGS" = "Als 3DGS rekonstruieren";
+"Preparing 3DGS project…" = "3DGS-Projekt wird vorbereitet…";
+"3DGS Ready" = "3DGS-fähig";

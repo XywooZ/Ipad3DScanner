@@ -672,8 +672,11 @@ private struct PhotogrammetryArchiveView: View {
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                 }
-                                Text(L("Saved photos: %lld", Int64(project.displayShotCount)))
-                                    .font(.caption)
+                                HStack(spacing: 8) {
+                                    Text(L("Saved photos: %lld", Int64(project.displayShotCount)))
+                                        .font(.caption)
+                                    DirectorySizeBadge(url: project.directory)
+                                }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())

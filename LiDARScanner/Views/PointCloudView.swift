@@ -1,5 +1,7 @@
 import ARKit
+import ModelIO
 import SceneKit
+import SceneKit.ModelIO
 import SwiftUI
 import simd
 
@@ -261,8 +263,10 @@ enum PreviewVisuals {
 struct OrbitCloudView: UIViewRepresentable {
     let points: [PCPoint]
     let mesh: MeshPreviewData?
+    let texturedMeshURL: URL?
     let showPoints: Bool
     let showMesh: Bool
+    let showTexturedMesh: Bool
     let toolMode: PreviewToolMode
     @Binding var selectedA: SIMD3<Float>?
     @Binding var selectedB: SIMD3<Float>?
@@ -287,7 +291,9 @@ struct OrbitCloudView: UIViewRepresentable {
         let pointsNode = SCNNode()
         let meshWireNode = SCNNode()
         let meshSurfaceNode = SCNNode()
+        let texturedMeshNode = SCNNode()
         var meshBuilt = false
+        var texturedMeshLoaded = false
         let overlayNode = SCNNode()
         weak var scnView: SCNView?
         var boundsRadius: Float = 1.0
@@ -346,6 +352,19 @@ struct OrbitCloudView: UIViewRepresentable {
         }
 
         private func findNearestPoint(to location: CGPoint, in view: SCNView) -> SIMD3<Float>? {
+            if parent.showTexturedMesh && texturedMeshLoaded {
+                let hits = view.hitTest(location, options: [
+                    SCNHitTestOption.rootNode: texturedMeshNode,
+                    SCNHitTestOption.searchMode: SCNHitTestSearchMode.closest.rawValue
+                ])
+                if let hit = hits.first {
+                    let w = hit.worldCoordinates
+                    if w.x.isFinite && w.y.isFinite && w.z.isFinite {
+                        return SIMD3<Float>(w.x, w.y, w.z)
+                    }
+                }
+            }
+
             let maxScreenDistance: Float = 44.0
             var closestDistance = maxScreenDistance
             var closestZ: Float = .greatestFiniteMagnitude
@@ -411,6 +430,29 @@ struct OrbitCloudView: UIViewRepresentable {
         func updateVisuals() {
             overlayNode.childNodes.forEach { $0.removeFromParentNode() }
             pointsNode.isHidden = !parent.showPoints
+            if parent.showTexturedMesh, let texURL = parent.texturedMeshURL {
+                if !texturedMeshLoaded {
+                    let asset = MDLAsset(url: texURL)
+                    asset.loadTextures()
+                    let mdlScene = SCNScene(mdlAsset: asset)
+                    for child in mdlScene.rootNode.childNodes {
+                        child.removeFromParentNode()
+                        child.enumerateHierarchy { node, _ in
+                            if let materials = node.geometry?.materials {
+                                for mat in materials {
+                                    mat.lightingModel = .constant
+                                    mat.isDoubleSided = true
+                                }
+                            }
+                        }
+                        texturedMeshNode.addChildNode(child)
+                    }
+                    texturedMeshLoaded = true
+                }
+                texturedMeshNode.isHidden = false
+            } else {
+                texturedMeshNode.isHidden = true
+            }
             if parent.showMesh, let mesh = parent.mesh, !mesh.isEmpty {
                 if !meshBuilt {
                     meshWireNode.geometry = MeshGeometry.makeSCNGeometry(from: mesh, wireframe: true, color: MeshGeometry.previewWireframeColor)
@@ -504,9 +546,11 @@ struct OrbitCloudView: UIViewRepresentable {
         context.coordinator.pointsNode.geometry = PointGeometry.make(points)
         context.coordinator.meshWireNode.isHidden = true
         context.coordinator.meshSurfaceNode.isHidden = true
+        context.coordinator.texturedMeshNode.isHidden = true
         scene.rootNode.addChildNode(context.coordinator.pointsNode)
         scene.rootNode.addChildNode(context.coordinator.meshSurfaceNode)
         scene.rootNode.addChildNode(context.coordinator.meshWireNode)
+        scene.rootNode.addChildNode(context.coordinator.texturedMeshNode)
         scene.rootNode.addChildNode(context.coordinator.overlayNode)
 
         let ambient = SCNNode()
@@ -586,6 +630,7 @@ struct CloudPreviewSheet: View {
     let points: [PCPoint]
     let total: Int
     let mesh: MeshPreviewData?
+    let texturedMeshURL: URL?
     let scanMetadata: ScanMetadata?
     let location: GeoLocation?
     @Binding var isFullScreen: Bool
@@ -593,8 +638,9 @@ struct CloudPreviewSheet: View {
     let onSaveGCPs: (([GroundControlPoint]) -> Void)?
     let onSaveAnnotations: (([CloudAnnotation]) -> Void)?
 
-    @State private var showPoints = true
+    @State private var showPoints: Bool
     @State private var showMesh = false
+    @State private var showTexturedMesh: Bool
     @State private var showLocationMap = false
     @State private var toolMode: PreviewToolMode = .view
     @State private var selectedA: SIMD3<Float>?
@@ -633,6 +679,7 @@ struct CloudPreviewSheet: View {
         points: [PCPoint],
         total: Int,
         mesh: MeshPreviewData? = nil,
+        texturedMeshURL: URL? = nil,
         scanMetadata: ScanMetadata? = nil,
         location: GeoLocation? = nil,
         groundControlPoints: [GroundControlPoint] = [],
@@ -645,6 +692,9 @@ struct CloudPreviewSheet: View {
         self.points = points
         self.total = total
         self.mesh = mesh
+        self.texturedMeshURL = texturedMeshURL
+        self._showTexturedMesh = State(initialValue: texturedMeshURL != nil)
+        self._showPoints = State(initialValue: texturedMeshURL == nil)
         self.scanMetadata = scanMetadata
         self.location = location
         self._gcps = State(initialValue: groundControlPoints)
@@ -661,8 +711,10 @@ struct CloudPreviewSheet: View {
                 OrbitCloudView(
                     points: points,
                     mesh: mesh,
+                    texturedMeshURL: texturedMeshURL,
                     showPoints: showPoints,
                     showMesh: showMesh,
+                    showTexturedMesh: showTexturedMesh,
                     toolMode: toolMode,
                     selectedA: $selectedA,
                     selectedB: $selectedB,
@@ -731,9 +783,10 @@ struct CloudPreviewSheet: View {
             }
             .overlay(alignment: .topTrailing) {
                 let hasMesh = mesh != nil && !(mesh?.isEmpty ?? true)
-                if hasMesh || !annotations.isEmpty || toolMode == .annotate {
+                let hasTexturedMesh = texturedMeshURL != nil
+                if hasMesh || hasTexturedMesh || !annotations.isEmpty || toolMode == .annotate {
                     VStack(spacing: 10) {
-                        if hasMesh {
+                        if hasMesh || hasTexturedMesh {
                             Button { showPoints.toggle() } label: {
                                 Image(systemName: showPoints ? "circle.hexagongrid.fill" : "circle.hexagongrid")
                                     .font(.title3)
@@ -742,7 +795,18 @@ struct CloudPreviewSheet: View {
                                     .background(.ultraThinMaterial, in: Circle())
                             }
                             .accessibilityLabel(L(showPoints ? "Hide Points" : "Show Points"))
+                        }
 
+                        if hasTexturedMesh {
+                            Button { showTexturedMesh.toggle() } label: {
+                                Image(systemName: showTexturedMesh ? "cube.fill" : "cube")
+                                    .font(.title3)
+                                    .foregroundStyle(showTexturedMesh ? Color(red: 0.38, green: 0.93, blue: 0.76) : .white)
+                                    .frame(width: 44, height: 44)
+                                    .background(.ultraThinMaterial, in: Circle())
+                            }
+                            .accessibilityLabel(L(showTexturedMesh ? "Hide Textured Mesh" : "Show Textured Mesh"))
+                        } else if hasMesh {
                             Button { showMesh.toggle() } label: {
                                 Image(systemName: showMesh ? "cube.fill" : "cube")
                                     .font(.title3)
@@ -920,9 +984,15 @@ struct CloudPreviewSheet: View {
         VStack(spacing: 4) {
             Text(L("Rotate with One Finger · Pinch to Zoom"))
                 .font(.caption.bold())
-            Text(L("Preview points: %@ of %@. The export contains all points.", points.count.formatted(), total.formatted()))
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+            if showTexturedMesh {
+                Text(L("Previewing textured 3D mesh · Tap cube icon to switch point cloud"))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text(L("Preview points: %@ of %@. The export contains all points.", points.count.formatted(), total.formatted()))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
             if !gcps.isEmpty || !annotations.isEmpty || (effectiveLocation?.isValidCoordinate == true) {
                 HStack(spacing: 12) {
                     if !gcps.isEmpty {

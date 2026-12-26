@@ -9,9 +9,10 @@ struct SettingsSheet: View {
             Form {
                 Section(L("Language")) {
                     Picker(L("App Language"), selection: $language.selection) {
+                        Text("中文").tag(AppLanguage.chinese)
                         Text(L("System")).tag(AppLanguage.system)
-                        Text("Deutsch").tag(AppLanguage.german)
                         Text("English").tag(AppLanguage.english)
+                        Text("Deutsch").tag(AppLanguage.german)
                     }
                     .pickerStyle(.segmented)
                     Text(L("Switches the app language immediately between German and English, or follows the device language."))

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ScannerView: View {
     @ObservedObject var model: ScanModel
+    var onOpenGaussianProject: ((GaussianProject) -> Void)? = nil
     @ObservedObject private var torch = TorchService.shared
     @ObservedObject private var language = LanguageManager.shared
     @Environment(\.scenePhase) private var scenePhase
@@ -109,7 +110,7 @@ struct ScannerView: View {
         }
         .onDisappear { torch.turnOff() }
         .sheet(isPresented: $showSettings) { SettingsSheet(model: model) }
-        .sheet(isPresented: $showArchive) { ArchiveSheet(model: model) }
+        .sheet(isPresented: $showArchive) { ArchiveSheet(model: model, onOpenGaussianProject: onOpenGaussianProject) }
         .sheet(isPresented: $showDetails) { PointCloudDetailsView(model: model) }
         .sheet(isPresented: $showExport) { ExportSheet(model: model) }
         .sheet(isPresented: Binding(
